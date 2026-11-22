@@ -429,13 +429,18 @@ export async function listAllUserRequests() {
   return snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
 }
 
-export async function updateUserRequest(uid, requestId, status) {
+export async function updateUserRequest(uid, requestId, status, reason = '') {
   const { db: firestore } = await firebaseReady();
   if (!['processing', 'rejected', 'reviewed'].includes(status)) {
     throw new Error('This request status is not available.');
   }
+  const cleanReason = String(reason || '').trim();
+  if (status === 'rejected' && cleanReason.length < 3) {
+    throw new Error('Enter a rejection reason of at least 3 characters.');
+  }
   await updateDoc(doc(firestore, 'users', uid, 'requests', requestId), {
     status,
+    ...(status === 'rejected' ? { statusReason: cleanReason } : {}),
     updatedAt: serverTimestamp()
   });
 }
