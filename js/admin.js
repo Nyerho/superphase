@@ -22,7 +22,7 @@ import {
   updateMemberKyc,
   generateMemberWithdrawalCode,
   recordAdminAudit
-} from './firebase.js?v=profit-bonus-20261121';
+} from './firebase.js?v=auth-profit-fix-20261224';
 
 const qs = (selector) => document.querySelector(selector);
 const esc = (value = '') => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -636,7 +636,7 @@ async function start() {
   document.addEventListener('click', async (event) => {
     if (event.target.closest('[data-logout]')) {
       event.preventDefault();
-      const { signOutUser } = await import('./firebase.js?v=profit-bonus-20261121');
+      const { signOutUser } = await import('./firebase.js?v=auth-profit-fix-20261224');
       await signOutUser();
       window.location.assign('/login.html');
       return;

@@ -10,6 +10,7 @@ import {
   signOut,
   onAuthStateChanged,
   sendEmailVerification,
+  sendPasswordResetEmail,
   updateProfile,
   deleteUser,
   reload,
@@ -153,6 +154,13 @@ export async function loginUser(email, password) {
   // do not reliably apply Firebase's default persistence during navigation.
   await setPersistence(firebaseAuth, browserLocalPersistence);
   return signInWithEmailAndPassword(firebaseAuth, String(email).trim().toLowerCase(), password);
+}
+
+export async function sendPasswordReset(email) {
+  const { auth: firebaseAuth } = await firebaseReady();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) throw new Error('Enter your email address first.');
+  await sendPasswordResetEmail(firebaseAuth, cleanEmail);
 }
 
 export async function signOutUser() {

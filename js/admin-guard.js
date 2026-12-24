@@ -1,4 +1,4 @@
-import { getAuthUser, isAdminUser } from './firebase.js?v=profit-bonus-20261121';
+import { getAuthUser, isAdminUser } from './firebase.js?v=auth-profit-fix-20261224';
 
 const shell = document.querySelector('.admin-shell');
 const go = (path) => window.location.replace(path);

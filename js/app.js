@@ -1,4 +1,4 @@
-import { registerUser, loginUser, resendVerificationEmail, isAdminUser } from './firebase.js?v=profit-bonus-20261121';
+import { registerUser, loginUser, resendVerificationEmail, sendPasswordReset, isAdminUser } from './firebase.js?v=auth-profit-fix-20261224';
 
 const qs = (selector, root = document) => root.querySelector(selector);
 
@@ -128,6 +128,33 @@ qs('#login-form')?.addEventListener('submit', async (event) => {
   }
 });
 
+qs('[data-password-reset]')?.addEventListener('click', async (event) => {
+  event.preventDefault();
+  const link = event.currentTarget;
+  const form = qs('#login-form');
+  const email = qs('[name="email"]', form);
+  if (!email.value.trim()) {
+    formMessage(form, 'Enter your email address above, then choose “Forgot password?”.');
+    email.focus();
+    return;
+  }
+  if (!email.checkValidity()) {
+    formMessage(form, 'Enter a valid email address to reset your password.');
+    email.focus();
+    return;
+  }
+  link.setAttribute('aria-disabled', 'true');
+  formMessage(form, 'Sending password-reset email…', 'success');
+  try {
+    await sendPasswordReset(email.value);
+    formMessage(form, 'If an account exists for that email, a password-reset link will arrive shortly. Check your inbox and spam folder.', 'success');
+  } catch (error) {
+    formMessage(form, errorMessage(error, 'We could not send a reset email. Try again shortly.'));
+  } finally {
+    link.removeAttribute('aria-disabled');
+  }
+});
+
 document.addEventListener('click', async (event) => {
   const resend = event.target.closest('[data-resend-verification]');
   if (!resend) return;
@@ -147,7 +174,7 @@ document.addEventListener('click', async (event) => {
 qs('[data-check-verification]')?.addEventListener('click', async () => {
   const status = qs('[data-verification-status]');
   try {
-    const { refreshAuthUser } = await import('./firebase.js?v=profit-bonus-20261121');
+    const { refreshAuthUser } = await import('./firebase.js?v=auth-profit-fix-20261224');
     const user = await refreshAuthUser();
     if (user?.emailVerified) window.location.assign('/user-dashboard.html');
     else if (status) status.textContent = 'Email verification is still pending.';

@@ -8,7 +8,7 @@ import {
   watchUserProfile,
   createUserRequest,
   openTrade
-} from './firebase.js?v=profit-bonus-20261121';
+} from './firebase.js?v=auth-profit-fix-20261224';
 import { renderLegacyNavigation } from './dashboard-nav.js';
 
 const esc = (value = '') => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -268,9 +268,13 @@ async function start() {
   const closedTrades = trades.filter((item) => item.status === 'closed');
   const openTrades = trades.filter((item) => item.status === 'open');
   const deposits = transactions.filter((item) => item.type === 'deposit' && ['settled', 'completed'].includes(item.status) && item.currency === currency);
-  const profit = transactions
-    .filter((item) => item.type === 'profit_loss' && item.currency === currency)
+  const realizedProfit = transactions
+    .filter((item) => item.type === 'profit_loss' && item.status === 'completed' && item.currency === currency)
     .reduce((sum, item) => sum + (Number(item.pnl) || 0), 0);
+  const paidWithdrawals = transactions
+    .filter((item) => item.type === 'withdrawal' && ['settled', 'completed'].includes(item.status) && item.currency === currency)
+    .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  const profit = realizedProfit - paidWithdrawals;
   const depositTotal = deposits.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
   const wins = closedTrades.filter((item) => Number(item.realizedPnl) > 0).length;
   const winRatio = closedTrades.length ? `${Math.round((wins / closedTrades.length) * 100)}%` : '—';
@@ -386,7 +390,7 @@ async function start() {
 
   document.querySelectorAll('[data-logout]').forEach((link) => link.addEventListener('click', async (event) => {
     event.preventDefault();
-    const { signOutUser } = await import('./firebase.js?v=profit-bonus-20261121');
+    const { signOutUser } = await import('./firebase.js?v=auth-profit-fix-20261224');
     await signOutUser();
     window.location.assign('/login.html');
   }));
