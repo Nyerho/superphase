@@ -18,11 +18,12 @@ import {
   addMemberBonus,
   addManualTrade,
   addManualTransaction,
+  updateManualTransaction,
   applyTradePnl,
   updateMemberKyc,
   generateMemberWithdrawalCode,
   recordAdminAudit
-} from './firebase.js?v=auth-profit-fix-20261224';
+} from './firebase.js?v=transaction-edit-20261225';
 
 const qs = (selector) => document.querySelector(selector);
 const esc = (value = '') => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -281,8 +282,14 @@ async function render() {
     if (memberCurrency) {
       for (const input of document.querySelectorAll('#balance-form [name="currency"], #ledger-transaction-form [name="currency"], #profit-form [name="currency"], #bonus-form [name="currency"], #ledger-trade-form [name="currency"]')) input.value = memberCurrency;
     }
-    if (memberSelect.value) loadPnlTrades(memberSelect.value);
+    if (memberSelect.value) {
+      loadPnlTrades(memberSelect.value);
+      loadMemberTransactions(memberSelect.value);
+    } else {
+      loadMemberTransactions('');
+    }
   };
+  if (!activeLedgerUid) qs('#ledger-transactions-list').innerHTML = empty('Select a member to load transactions.');
   qs('#ledger-market').innerHTML = `<option value="">Select a market</option>${assets.filter((item) => item.active === true).map((item) => `<option value="${esc(item.id)}" data-symbol="${esc(item.symbol)}">${label(item.displayName)} · ${label(item.symbol)}</option>`).join('')}`;
 
   const latestRequests = requests.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)).slice(0, 20);
@@ -360,6 +367,62 @@ function ledgerDate(value) {
   const date = new Date(String(value || ''));
   if (Number.isNaN(date.getTime()) || date > new Date()) throw new Error('Enter a valid past or current effective date and time.');
   return date;
+}
+
+const TRANSACTION_STATUSES = ['completed', 'pending', 'failed', 'cancelled'];
+const transactionStatusOptions = (selected) => TRANSACTION_STATUSES.map((value) => `<option value="${value}" ${value === selected ? 'selected' : ''}>${value}</option>`).join('');
+const transactionTypeOptions = (selected) => [['deposit', 'Deposit'], ['withdrawal', 'Withdrawal'], ['profit_loss', 'Profit/loss']].map(([value, title]) => `<option value="${value}" ${value === selected ? 'selected' : ''}>${title}</option>`).join('');
+function toDateTimeLocal(value) {
+  const date = value?.toDate ? value.toDate() : value instanceof Date ? value : null;
+  if (!date || Number.isNaN(date.getTime())) return '';
+  const pad = (number) => String(number).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function transactionRow(item) {
+  const id = esc(item.id);
+  const type = ['deposit', 'withdrawal', 'profit_loss'].includes(item.type) ? item.type : 'deposit';
+  const status = TRANSACTION_STATUSES.includes(item.status) ? item.status : 'completed';
+  const amountText = item.type === 'profit_loss' && item.pnl != null
+    ? `${Number(item.pnl) > 0 ? '+' : ''}${Number(item.pnl).toLocaleString()} ${item.currency || ''}`
+    : `${Number(item.amount || 0).toLocaleString()} ${item.currency || ''}`;
+  const editable = item.manual === true;
+  const typeTitle = type === 'profit_loss' ? 'Profit/loss' : type === 'withdrawal' ? 'Withdrawal' : 'Deposit';
+  return `<article class="admin-market-record" data-transaction-id="${id}">
+    <div class="admin-market-summary"><div><b>${esc(typeTitle)} · ${esc(amountText)}</b><small>${label(item.method || item.destination || '—')} · ${esc(timeText(item.completedAt || item.createdAt))}</small></div><span class="status-pill">${label(status)}</span></div>
+    ${editable ? `<div class="crud-actions"><button type="button" data-transaction-edit-toggle>Edit</button></div>
+    <form class="admin-market-edit" data-transaction-edit="${id}" method="post" hidden>
+      <label>Type<select name="type">${transactionTypeOptions(type)}</select></label>
+      <label>Status<select name="status">${transactionStatusOptions(status)}</select></label>
+      <label data-amount-field>Amount<input name="amount" type="number" min="0.01" step="0.01" value="${esc(item.amount ?? '')}"></label>
+      <label data-pnl-field style="${type === 'profit_loss' ? '' : 'display:none'}">Profit (+) or loss (-)<input name="pnl" type="number" step="0.01" value="${esc(item.pnl ?? '')}"></label>
+      <label>Currency<input name="currency" maxlength="3" pattern="[A-Za-z]{3}" required value="${esc(item.currency || '')}"></label>
+      <label>Method<input name="method" maxlength="80" value="${esc(item.method || '')}"></label>
+      <label>Destination<input name="destination" maxlength="180" value="${esc(item.destination || '')}"></label>
+      <label>Effective date/time<input name="at" type="datetime-local" required value="${esc(toDateTimeLocal(item.completedAt || item.createdAt))}"></label>
+      <button class="button button-primary button-small" type="submit">Save transaction</button>
+    </form>` : '<small>Created by a member request. Use the request actions above to manage it.</small>'}
+  </article>`;
+}
+
+let activeLedgerUid = '';
+async function loadMemberTransactions(uid) {
+  activeLedgerUid = uid || '';
+  const target = qs('#ledger-transactions-list');
+  if (!target) return;
+  if (!uid) {
+    target.innerHTML = empty('Select a member to load transactions.');
+    return;
+  }
+  target.innerHTML = empty('Loading transactions…');
+  try {
+    const records = await listUserRecords(uid, 'transactions');
+    records.sort((a, b) => (b.completedAt?.toMillis?.() || b.createdAt?.toMillis?.() || 0) - (a.completedAt?.toMillis?.() || a.createdAt?.toMillis?.() || 0));
+    target.innerHTML = records.length ? records.map(transactionRow).join('') : empty('This member has no transactions.');
+  } catch (error) {
+    target.innerHTML = empty('Transactions could not be loaded.');
+    status(error.message || 'Transactions could not be loaded.');
+  }
 }
 
 async function loadPnlTrades(uid) {
@@ -574,6 +637,36 @@ async function start() {
   });
 
   document.addEventListener('submit', async (event) => {
+    const transactionEditForm = event.target.closest('[data-transaction-edit]');
+    if (transactionEditForm) {
+      event.preventDefault();
+      try {
+        const uid = activeLedgerUid || ledgerMemberId();
+        const data = new FormData(transactionEditForm);
+        const type = String(data.get('type') || '');
+        await updateManualTransaction(uid, transactionEditForm.dataset.transactionEdit, {
+          type,
+          status: String(data.get('status') || ''),
+          amount: type === 'profit_loss' ? undefined : Number(data.get('amount')),
+          pnl: type === 'profit_loss' ? Number(data.get('pnl')) : undefined,
+          currency: String(data.get('currency') || '').trim().toUpperCase(),
+          method: String(data.get('method') || '').trim(),
+          destination: String(data.get('destination') || '').trim(),
+          at: ledgerDate(data.get('at'))
+        });
+        status('Transaction updated and the member balance reconciled.', 'success');
+        await render();
+        const select = qs('#ledger-member');
+        if (select && activeLedgerUid) {
+          select.value = activeLedgerUid;
+          await loadMemberTransactions(activeLedgerUid);
+          loadPnlTrades(activeLedgerUid);
+        }
+      } catch (error) {
+        status(error.message || 'The transaction could not be updated.');
+      }
+      return;
+    }
     const editForm = event.target.closest('[data-market-edit]');
     if (editForm) {
       event.preventDefault();
@@ -636,7 +729,7 @@ async function start() {
   document.addEventListener('click', async (event) => {
     if (event.target.closest('[data-logout]')) {
       event.preventDefault();
-      const { signOutUser } = await import('./firebase.js?v=auth-profit-fix-20261224');
+      const { signOutUser } = await import('./firebase.js?v=transaction-edit-20261225');
       await signOutUser();
       window.location.assign('/login.html');
       return;
@@ -719,6 +812,12 @@ async function start() {
       if (form) form.hidden = !form.hidden;
       return;
     }
+    const transactionEditButton = event.target.closest('[data-transaction-edit-toggle]');
+    if (transactionEditButton) {
+      const form = transactionEditButton.closest('[data-transaction-id]')?.querySelector('[data-transaction-edit]');
+      if (form) form.hidden = !form.hidden;
+      return;
+    }
     const button = event.target.closest('[data-action]');
     if (!button) return;
     const row = button.closest('[data-id]');
@@ -727,6 +826,19 @@ async function start() {
     } catch (error) {
       status(error.message || 'The record could not be removed.');
     }
+  });
+
+  qs('#refresh-ledger-transactions')?.addEventListener('click', () => {
+    if (activeLedgerUid) loadMemberTransactions(activeLedgerUid).catch((error) => status(error.message));
+  });
+
+  document.addEventListener('change', (event) => {
+    const typeSelect = event.target.closest('[data-transaction-edit] select[name="type"]');
+    if (!typeSelect) return;
+    const form = typeSelect.closest('[data-transaction-edit]');
+    const isProfitLoss = typeSelect.value === 'profit_loss';
+    form.querySelector('[data-amount-field]').style.display = isProfitLoss ? 'none' : '';
+    form.querySelector('[data-pnl-field]').style.display = isProfitLoss ? '' : 'none';
   });
 
   qs('#refresh-data').addEventListener('click', () => render().catch((error) => status(error.message)));
