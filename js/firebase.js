@@ -30,6 +30,7 @@ import {
   onSnapshot,
   doc,
   serverTimestamp,
+  deleteField,
   Timestamp,
   runTransaction
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
@@ -607,6 +608,70 @@ export async function addManualTransaction(uid, fields = {}) {
     transaction.update(profileRef, { balance: after, balanceCurrency: currency, balanceUpdatedAt: at, updatedAt: serverTimestamp() });
   });
   return transactionRef.id;
+}
+
+export async function updateManualTransaction(uid, transactionId, fields = {}) {
+  const { db: firestore, auth: currentAuth } = await firebaseReady();
+  if (!transactionId) throw new Error('Select a transaction to edit.');
+  const type = String(fields.type || '');
+  const status = String(fields.status || 'completed');
+  const currency = String(fields.currency || '').trim().toUpperCase();
+  const at = fields.at instanceof Date ? Timestamp.fromDate(fields.at) : null;
+  if (!['deposit', 'withdrawal', 'profit_loss'].includes(type)) throw new Error('Enter a valid transaction type.');
+  if (!['completed', 'pending', 'failed', 'cancelled'].includes(status)) throw new Error('Enter a valid transaction status.');
+  if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Enter a valid three-letter currency.');
+  if (!at) throw new Error('Enter a valid effective date and time.');
+  let amount = Number(fields.amount);
+  let profitLoss = Number(fields.pnl);
+  if (type === 'profit_loss') {
+    if (!Number.isFinite(profitLoss) || profitLoss === 0) throw new Error('Enter a non-zero profit or loss amount.');
+    amount = Math.abs(profitLoss);
+  } else {
+    if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter an amount greater than zero.');
+    profitLoss = null;
+  }
+  const method = String(fields.method || '').trim();
+  const destination = String(fields.destination || '').trim();
+  const transactionRef = doc(firestore, 'users', uid, 'transactions', transactionId);
+  const profileRef = doc(firestore, 'users', uid);
+  const effect = (data) => {
+    if (data.status !== 'completed') return 0;
+    if (data.type === 'deposit') return Number(data.amount || 0);
+    if (data.type === 'withdrawal') return -Number(data.amount || 0);
+    if (data.type === 'profit_loss') return Number(data.pnl || 0);
+    return 0;
+  };
+  await runTransaction(firestore, async (transaction) => {
+    const [txSnapshot, profileSnapshot] = await Promise.all([transaction.get(transactionRef), transaction.get(profileRef)]);
+    if (!txSnapshot.exists()) throw new Error('This transaction could not be found.');
+    if (!profileSnapshot.exists()) throw new Error('The member profile could not be found.');
+    const existing = txSnapshot.data();
+    if (existing.manual !== true) throw new Error('Only manual transactions created in Admin can be edited.');
+    const profile = profileSnapshot.data();
+    if (profile.preferredCurrency && profile.preferredCurrency !== currency) throw new Error('The transaction currency must match the member preferred currency.');
+    const currentBalance = Number(profile.balance || 0);
+    if (!Number.isFinite(currentBalance) || currentBalance < 0) throw new Error('The member balance requires administrator review.');
+    const balanceCurrency = profile.balanceCurrency || profile.preferredCurrency;
+    const base = currentBalance - effect(existing);
+    if (base < 0) throw new Error('The current member balance cannot reverse this transaction. Reconcile the balance first.');
+    if (balanceCurrency !== currency && base !== 0) throw new Error('The member balance uses a different currency. Reconcile it before editing this transaction.');
+    const newRecord = { type, status, amount, currency, ...(type === 'profit_loss' ? { pnl: profitLoss } : {}) };
+    const newEffect = effect(newRecord);
+    const after = base + newEffect;
+    if (after < 0) throw new Error('This change would make the member balance negative.');
+    transaction.update(transactionRef, {
+      type, status, amount, currency,
+      pnl: type === 'profit_loss' ? profitLoss : deleteField(),
+      method: method ? method : deleteField(),
+      destination: destination ? destination : deleteField(),
+      balanceBefore: base, balanceAfter: after, completedAt: at,
+      editedAt: serverTimestamp(), editedBy: String(currentAuth.currentUser?.email || 'admin')
+    });
+    if (after !== currentBalance || profile.balanceCurrency !== currency) {
+      transaction.update(profileRef, { balance: after, balanceCurrency: currency, balanceUpdatedAt: at, updatedAt: serverTimestamp() });
+    }
+  });
+  return transactionId;
 }
 
 export async function processUserRequest(uid, requestId, { executionPrice, processedBy } = {}) {
