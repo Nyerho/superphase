@@ -330,7 +330,44 @@ service cloud.firestore {
               && balanceBeforeMatches(uid, request.resource.data.balanceBefore, request.resource.data.currency)
               && getAfter(/databases/$(database)/documents/users/$(uid)).data.balance == request.resource.data.balanceAfter
               && getAfter(/databases/$(database)/documents/users/$(uid)).data.balanceCurrency == request.resource.data.currency));
-        allow update, delete: if false;
+        allow update: if isAdmin()
+          && resource.data.uid == uid
+          && resource.data.manual == true
+          && request.resource.data.keys().hasOnly(['uid', 'requestId', 'type', 'amount', 'pnl', 'currency', 'status', 'method', 'destination', 'balanceBefore', 'balanceAfter', 'completedAt', 'createdAt', 'processedBy', 'manual', 'editedAt', 'editedBy'])
+          && request.resource.data.uid == uid
+          && request.resource.data.requestId == transactionId
+          && request.resource.data.type in ['deposit', 'withdrawal', 'profit_loss']
+          && request.resource.data.status in ['completed', 'pending', 'failed', 'cancelled']
+          && request.resource.data.amount is number
+          && request.resource.data.amount > 0
+          && request.resource.data.currency is string
+          && request.resource.data.currency.matches('^[A-Z]{3}$')
+          && request.resource.data.currency == getAfter(/databases/$(database)/documents/users/$(uid)).data.preferredCurrency
+          && request.resource.data.balanceBefore is number
+          && request.resource.data.balanceBefore >= 0
+          && request.resource.data.balanceAfter is number
+          && request.resource.data.balanceAfter >= 0
+          && request.resource.data.completedAt is timestamp
+          && request.resource.data.editedAt is timestamp
+          && request.resource.data.editedBy is string
+          && (!('pnl' in request.resource.data) || request.resource.data.pnl is number)
+          && (!('method' in request.resource.data) || request.resource.data.method is string)
+          && (!('destination' in request.resource.data) || request.resource.data.destination is string)
+          && ((request.resource.data.status == 'completed'
+              && request.resource.data.balanceAfter == getAfter(/databases/$(database)/documents/users/$(uid)).data.balance
+              && ((request.resource.data.type == 'deposit'
+                  && request.resource.data.balanceAfter == request.resource.data.balanceBefore + request.resource.data.amount)
+                || (request.resource.data.type == 'withdrawal'
+                  && request.resource.data.balanceBefore >= request.resource.data.amount
+                  && request.resource.data.balanceAfter == request.resource.data.balanceBefore - request.resource.data.amount)
+                || (request.resource.data.type == 'profit_loss'
+                  && 'pnl' in request.resource.data
+                  && request.resource.data.pnl != 0
+                  && request.resource.data.balanceAfter == request.resource.data.balanceBefore + request.resource.data.pnl)))
+            || (request.resource.data.status != 'completed'
+              && request.resource.data.balanceAfter == request.resource.data.balanceBefore
+              && request.resource.data.balanceAfter == getAfter(/databases/$(database)/documents/users/$(uid)).data.balance));
+        allow delete: if false;
       }
 
       match /trades/{tradeId} {
