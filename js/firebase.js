@@ -440,7 +440,7 @@ export async function listAllUserRequests() {
 
 export async function updateUserRequest(uid, requestId, status, reason = '') {
   const { db: firestore } = await firebaseReady();
-  if (!['processing', 'rejected', 'reviewed'].includes(status)) {
+  if (!['processing', 'on_hold', 'rejected', 'reviewed'].includes(status)) {
     throw new Error('This request status is not available.');
   }
   const cleanReason = String(reason || '').trim();
