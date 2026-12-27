@@ -23,7 +23,7 @@ import {
   updateMemberKyc,
   generateMemberWithdrawalCode,
   recordAdminAudit
-} from './firebase.js?v=transaction-edit-20261225';
+} from './firebase.js?v=transaction-edit-20261227';
 
 const qs = (selector) => document.querySelector(selector);
 const esc = (value = '') => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -386,11 +386,10 @@ function transactionRow(item) {
   const amountText = item.type === 'profit_loss' && item.pnl != null
     ? `${Number(item.pnl) > 0 ? '+' : ''}${Number(item.pnl).toLocaleString()} ${item.currency || ''}`
     : `${Number(item.amount || 0).toLocaleString()} ${item.currency || ''}`;
-  const editable = item.manual === true;
   const typeTitle = type === 'profit_loss' ? 'Profit/loss' : type === 'withdrawal' ? 'Withdrawal' : 'Deposit';
   return `<article class="admin-market-record" data-transaction-id="${id}">
     <div class="admin-market-summary"><div><b>${esc(typeTitle)} · ${esc(amountText)}</b><small>${label(item.method || item.destination || '—')} · ${esc(timeText(item.completedAt || item.createdAt))}</small></div><span class="status-pill">${label(status)}</span></div>
-    ${editable ? `<div class="crud-actions"><button type="button" data-transaction-edit-toggle>Edit</button></div>
+    <div class="crud-actions"><button type="button" data-transaction-edit-toggle>Edit</button></div>
     <form class="admin-market-edit" data-transaction-edit="${id}" method="post" hidden>
       <label>Type<select name="type">${transactionTypeOptions(type)}</select></label>
       <label>Status<select name="status">${transactionStatusOptions(status)}</select></label>
@@ -401,7 +400,7 @@ function transactionRow(item) {
       <label>Destination<input name="destination" maxlength="180" value="${esc(item.destination || '')}"></label>
       <label>Effective date/time<input name="at" type="datetime-local" required value="${esc(toDateTimeLocal(item.completedAt || item.createdAt))}"></label>
       <button class="button button-primary button-small" type="submit">Save transaction</button>
-    </form>` : '<small>Created by a member request. Use the request actions above to manage it.</small>'}
+    </form>
   </article>`;
 }
 
@@ -729,7 +728,7 @@ async function start() {
   document.addEventListener('click', async (event) => {
     if (event.target.closest('[data-logout]')) {
       event.preventDefault();
-      const { signOutUser } = await import('./firebase.js?v=transaction-edit-20261225');
+      const { signOutUser } = await import('./firebase.js?v=transaction-edit-20261227');
       await signOutUser();
       window.location.assign('/login.html');
       return;
