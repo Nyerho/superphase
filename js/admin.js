@@ -23,7 +23,7 @@ import {
   updateMemberKyc,
   generateMemberWithdrawalCode,
   recordAdminAudit
-} from './firebase.js?v=transaction-edit-20261227';
+} from './firebase.js?v=request-hold-20261227';
 
 const qs = (selector) => document.querySelector(selector);
 const esc = (value = '') => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -728,7 +728,7 @@ async function start() {
   document.addEventListener('click', async (event) => {
     if (event.target.closest('[data-logout]')) {
       event.preventDefault();
-      const { signOutUser } = await import('./firebase.js?v=transaction-edit-20261227');
+      const { signOutUser } = await import('./firebase.js?v=request-hold-20261227');
       await signOutUser();
       window.location.assign('/login.html');
       return;
