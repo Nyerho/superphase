@@ -646,7 +646,6 @@ export async function updateManualTransaction(uid, transactionId, fields = {}) {
     if (!txSnapshot.exists()) throw new Error('This transaction could not be found.');
     if (!profileSnapshot.exists()) throw new Error('The member profile could not be found.');
     const existing = txSnapshot.data();
-    if (existing.manual !== true) throw new Error('Only manual transactions created in Admin can be edited.');
     const profile = profileSnapshot.data();
     if (profile.preferredCurrency && profile.preferredCurrency !== currency) throw new Error('The transaction currency must match the member preferred currency.');
     const currentBalance = Number(profile.balance || 0);
